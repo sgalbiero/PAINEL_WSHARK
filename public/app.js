@@ -1,82 +1,30 @@
-const demoFindings = [
-  {
-    id: 'scan',
-    title: 'Possível varredura SYN',
-    subtitle: '10.0.0.47 → 192.168.1.0/24 · 34 portas',
-    severity: 'high',
-    category: 'Varredura de portas',
-    confidence: 'candidate',
-    summary: 'O host 10.0.0.47 iniciou conexões SYN para muitas portas em um intervalo curto. O padrão é compatível com reconhecimento, mas também pode vir de uma auditoria autorizada.',
-    evidence: { Frames: '14.820–15.104', Origem: '10.0.0.47', Destino: '192.168.1.0/24', Janela: '12,4 s' },
-    displayFilter: 'ip.src == 10.0.0.47 && tcp.flags.syn == 1 && tcp.flags.ack == 0',
-    reproduce: 'tshark -r rede-laboratorio.pcapng -Y "ip.src == 10.0.0.47 && tcp.flags.syn == 1 && tcp.flags.ack == 0" -T fields -e frame.number -e ip.dst -e tcp.dstport',
-    impact: 'Se não for uma atividade autorizada, a origem pode estar mapeando serviços expostos antes de tentar exploração.',
-    mitigation: ['Confirme se 10.0.0.47 pertence a uma ferramenta de inventário ou aula.', 'Correlacione os frames com logs do firewall e autenticação.', 'Segmente o host e limite conexões se a atividade não for reconhecida.']
-  },
-  {
-    id: 'dns', title: 'Consultas DNS com alta entropia', subtitle: '192.168.1.31 → 8.8.8.8 · 18 consultas', severity: 'medium', category: 'Tunelamento DNS', confidence: 'candidate',
-    summary: 'Subdomínios longos e variados foram consultados repetidamente. Isso merece validação, mas CDNs, telemetria e ferramentas legítimas podem gerar padrões semelhantes.',
-    evidence: { Frames: '8.091, 8.133, 8.201…', Origem: '192.168.1.31', DNS: '8.8.8.8', Consultas: '18' },
-    displayFilter: 'ip.src == 192.168.1.31 && dns.flags.response == 0 && dns.qry.name.len > 45',
-    reproduce: 'tshark -r rede-laboratorio.pcapng -Y "ip.src == 192.168.1.31 && dns.flags.response == 0" -T fields -e frame.number -e dns.qry.name',
-    impact: 'Tunelamento DNS pode ocultar comando e controle ou saída de dados em redes onde DNS é amplamente permitido.',
-    mitigation: ['Valide os domínios e o processo que gerou as consultas.', 'Use um resolvedor interno com logging e bloqueio de domínios recém-observados.', 'Compare tamanho, frequência e entropia com a linha de base da rede.']
-  },
-  {
-    id: 'http', title: 'Autenticação HTTP sem TLS', subtitle: '192.168.1.14 → 192.168.1.22:8080', severity: 'medium', category: 'Credenciais em texto claro', confidence: 'confirmed',
-    summary: 'Foi observado um cabeçalho de autenticação HTTP em uma conexão sem TLS. O valor sensível é mascarado no painel, mas pode ser recuperado por qualquer observador do mesmo segmento.',
-    evidence: { Frame: '6.442', Origem: '192.168.1.14:51322', Destino: '192.168.1.22:8080', Protocolo: 'HTTP' },
-    displayFilter: 'frame.number == 6442 && http.authorization',
-    reproduce: 'tshark -r rede-laboratorio.pcapng -Y "frame.number == 6442 && http.authorization" -V',
-    impact: 'Credenciais expostas em texto claro podem permitir acesso indevido e movimento lateral.',
-    mitigation: ['Migre o serviço para HTTPS com TLS atual.', 'Revogue a credencial potencialmente exposta.', 'Evite registrar ou exportar o valor do cabeçalho em relatórios.']
-  },
-  {
-    id: 'arp', title: 'ARP gratuito fora do padrão', subtitle: '192.168.1.1 · 3 anúncios em 2 s', severity: 'low', category: 'Anomalia ARP', confidence: 'unresolved',
-    summary: 'O gateway anunciou o próprio endereço repetidamente. Pode ser failover legítimo, renovação de cache ou tentativa de envenenamento; a captura isolada não resolve a intenção.',
-    evidence: { Frames: '19.403–19.417', IP: '192.168.1.1', MAC: 'b8:27:eb:••:••:42', Intervalo: '2,0 s' },
-    displayFilter: 'arp.isgratuitous == 1 && arp.src.proto_ipv4 == 192.168.1.1',
-    reproduce: 'tshark -r rede-laboratorio.pcapng -Y "arp.isgratuitous == 1 && arp.src.proto_ipv4 == 192.168.1.1" -T fields -e frame.number -e eth.src -e arp.src.proto_ipv4',
-    impact: 'Se o endereço MAC divergir do gateway real, clientes podem enviar tráfego a um intermediário malicioso.',
-    mitigation: ['Compare o MAC com a tabela do switch e o inventário.', 'Verifique eventos de failover no gateway.', 'Ative Dynamic ARP Inspection onde a infraestrutura permitir.']
-  }
-];
-
 const severityMeta = {
-  critical: { label: 'CRÍTICO', color: '#ff4c64' },
-  high: { label: 'ALTO', color: '#ff6f61' },
-  medium: { label: 'MÉDIO', color: '#ffb54a' },
-  low: { label: 'BAIXO', color: '#46b9e8' },
+  critical: { label: 'CRÍTICO', color: '#ff4c64' }, high: { label: 'ALTO', color: '#ff6f61' },
+  medium: { label: 'MÉDIO', color: '#ffb54a' }, low: { label: 'BAIXO', color: '#46b9e8' },
   informational: { label: 'INFO', color: '#7f93a8' }
 };
-
-let findings = [...demoFindings];
+let findings = [];
 let selectedFile;
+let serviceHealth = { mode: 'unknown', canCapture: false };
 const $ = (selector, root = document) => root.querySelector(selector);
 const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
+const escapeHtml = (value = '') => String(value).replace(/[&<>'"]/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', "'": '&#39;', '"': '&quot;' })[char]);
 
 function showToast(message) {
   const toast = $('#toast');
   toast.textContent = message;
   toast.classList.add('show');
   clearTimeout(showToast.timer);
-  showToast.timer = setTimeout(() => toast.classList.remove('show'), 2300);
+  showToast.timer = setTimeout(() => toast.classList.remove('show'), 3000);
 }
 
 function renderFindings() {
   const list = $('#finding-list');
-  list.innerHTML = findings.slice(0, 4).map((finding) => {
+  list.innerHTML = findings.length ? findings.slice(0, 6).map((finding) => {
     const meta = severityMeta[finding.severity] ?? severityMeta.informational;
-    return `<button class="finding-row" data-finding="${finding.id}" style="--severity:${meta.color}">
-      <i class="severity-bar"></i><span class="finding-copy"><strong>${escapeHtml(finding.title)}</strong><span>${escapeHtml(finding.subtitle ?? finding.category)}</span></span><span class="severity-pill">${meta.label}</span>
-    </button>`;
-  }).join('');
+    return `<button class="finding-row" data-finding="${escapeHtml(finding.id)}" style="--severity:${meta.color}"><i class="severity-bar"></i><span class="finding-copy"><strong>${escapeHtml(finding.title)}</strong><span>${escapeHtml(finding.subtitle ?? finding.category)}</span></span><span class="severity-pill">${meta.label}</span></button>`;
+  }).join('') : '<div class="findings-empty"><span>✓</span><strong>Nenhum achado para exibir</strong><small>Isso significa apenas que nenhuma captura foi analisada — ainda não é uma conclusão sobre a rede.</small></div>';
   $('.nav-count').textContent = findings.length;
-  $('#metric-findings').textContent = findings.length;
-}
-
-function escapeHtml(value = '') {
-  return String(value).replace(/[&<>'"]/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', "'": '&#39;', '"': '&quot;' })[char]);
 }
 
 function normalizeEvidence(finding) {
@@ -85,24 +33,24 @@ function normalizeEvidence(finding) {
   if (!first) return { Evidência: 'Consulte o resultado bruto do detector' };
   return {
     Frames: first.frame_numbers?.join(', ') ?? first.frame_number ?? first.frames ?? 'Ver resultado',
-    Origem: first.src_ip ?? first.source ?? '—',
-    Destino: first.dst_ip ?? first.destination ?? '—',
+    Origem: first.src_ip ?? first.source ?? '—', Destino: first.dst_ip ?? first.destination ?? '—',
     Protocolo: first.protocol ?? finding.category ?? '—'
   };
 }
 
 function openFinding(id) {
-  const finding = findings.find((item) => item.id === id) ?? demoFindings[0];
+  const finding = findings.find((item) => item.id === id);
+  if (!finding) return;
   const meta = severityMeta[finding.severity] ?? severityMeta.informational;
   $('#drawer-category').textContent = `${finding.category} · ${meta.label}`;
   $('#drawer-category').style.color = meta.color;
   $('#drawer-title').textContent = finding.title;
-  $('#drawer-summary').textContent = finding.summary ?? 'O Wireshark MCP retornou este achado. Valide os frames e a cobertura antes de concluir o diagnóstico.';
+  $('#drawer-summary').textContent = finding.summary ?? 'Valide os frames e a cobertura antes de concluir o diagnóstico.';
   $('#drawer-verdict').textContent = finding.confidence === 'confirmed' ? 'Confirmado nos pacotes' : finding.confidence === 'unresolved' ? 'Não resolvido — falta contexto' : 'Candidato — requer validação';
   $('#drawer-filter').textContent = finding.displayFilter || 'Filtro não fornecido pelo detector';
   $('#drawer-command').textContent = finding.reproduce || 'Comando não fornecido pelo detector';
-  $('#drawer-impact').textContent = finding.impact ?? 'Avalie o impacto no contexto da sua rede e confirme se a atividade era autorizada.';
-  $('#drawer-mitigation').innerHTML = (finding.mitigation ?? ['Correlacione com outros logs.', 'Documente escopo e cobertura antes de encerrar.']).map((item) => `<li>${escapeHtml(item)}</li>`).join('');
+  $('#drawer-impact').textContent = finding.impact ?? 'Avalie o impacto no contexto da sua rede.';
+  $('#drawer-mitigation').innerHTML = (finding.mitigation ?? ['Correlacione com outros logs.', 'Documente o escopo e a cobertura.']).map((item) => `<li>${escapeHtml(item)}</li>`).join('');
   $('#drawer-evidence').innerHTML = Object.entries(normalizeEvidence(finding)).map(([key, value]) => `<div><small>${escapeHtml(key.toUpperCase())}</small><strong>${escapeHtml(Array.isArray(value) ? value.join(', ') : value)}</strong></div>`).join('');
   $('#drawer-backdrop').hidden = false;
   $('#evidence-drawer').classList.add('open');
@@ -118,56 +66,92 @@ function closeDrawer() {
 async function checkHealth() {
   try {
     const response = await fetch('/api/health');
-    const health = await response.json();
-    if (health.mode === 'mcp') {
+    serviceHealth = await response.json();
+    if (serviceHealth.mode === 'mcp') {
       $('#mcp-orb').classList.add('live');
-      $('#mcp-status').textContent = 'Conectado';
-      $('#mcp-detail').textContent = `${health.toolCount} ferramentas disponíveis`;
-      $('.environment-card small').textContent = 'Pronto para PCAP real';
+      $('#mcp-status').textContent = serviceHealth.canCapture ? 'Captura real disponível' : 'Análise de PCAP disponível';
+      $('#mcp-detail').textContent = `${serviceHealth.toolCount} ferramentas · perfil ${serviceHealth.canCapture ? 'full' : 'reduzido'}`;
+      $('.environment-card small').textContent = serviceHealth.canCapture ? 'Interfaces locais disponíveis' : 'Somente arquivos PCAP';
     } else {
-      $('#mcp-status').textContent = 'Modo demonstração';
-      $('#mcp-detail').textContent = 'Instale o wireshark-mcp para analisar';
+      $('#mcp-status').textContent = 'Serviço não configurado';
+      $('#mcp-detail').textContent = 'Instale Wireshark + wireshark-mcp';
+      $('.environment-card small').textContent = 'Aguardando configuração local';
+    }
+    if (serviceHealth.mode === 'mcp' && serviceHealth.captureAdvertised && !serviceHealth.canCapture) {
+      $('#mcp-status').textContent = 'Wireshark CLI ausente';
+      $('#mcp-detail').textContent = 'Instale tshark/dumpcap para capturar';
+      $('.environment-card small').textContent = 'Captura real indisponível';
     }
   } catch {
+    serviceHealth = { mode: 'offline', canCapture: false };
     $('#mcp-status').textContent = 'Gateway indisponível';
     $('#mcp-detail').textContent = 'Execute npm start';
   }
 }
 
-function chooseFile(file) {
-  if (!file || !/\.(pcap|pcapng|cap)$/i.test(file.name)) {
-    showToast('Escolha um arquivo .pcap, .pcapng ou .cap.');
-    return;
+async function loadInterfaces() {
+  const select = $('#interface-select');
+  select.disabled = true;
+  $('#start-live-button').disabled = true;
+  select.innerHTML = '<option>Carregando interfaces…</option>';
+  try {
+    const response = await fetch('/api/interfaces');
+    const payload = await response.json();
+    if (!response.ok) throw new Error(payload.error || 'Não foi possível listar interfaces.');
+    if (!payload.interfaces?.length) throw new Error('Nenhuma interface de captura foi encontrada.');
+    select.innerHTML = '<option value="">Selecione uma interface</option>' + payload.interfaces.map((item) => `<option value="${escapeHtml(item.id)}">${escapeHtml(item.label)}</option>`).join('');
+    select.disabled = false;
+    updateLiveButton();
+  } catch (error) {
+    select.innerHTML = '<option>Interfaces indisponíveis</option>';
+    showToast(error.message);
   }
+}
+
+function updateLiveButton() {
+  $('#start-live-button').disabled = !$('#interface-select').value || !$('#capture-consent').checked;
+}
+
+function chooseFile(file) {
+  if (!file || !/\.(pcap|pcapng|cap)$/i.test(file.name)) return showToast('Escolha um arquivo .pcap, .pcapng ou .cap.');
   selectedFile = file;
   $('#selected-file').hidden = false;
-  $('#selected-file').textContent = `✓ ${file.name} · ${formatBytes(file.size)}`;
+  $('#selected-file').textContent = `✓ ${file.name} · ${file.size < 1048576 ? `${(file.size / 1024).toFixed(1)} KiB` : `${(file.size / 1048576).toFixed(1)} MiB`}`;
   $('#analyze-button').disabled = false;
 }
 
-function formatBytes(bytes) {
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KiB`;
-  return `${(bytes / 1024 / 1024).toFixed(1)} MiB`;
+function showProgress(stage) {
+  $('#upload-modal').close();
+  $('#progress-modal').showModal();
+  setProgress(2, stage);
 }
 
 async function uploadCapture(event) {
   event.preventDefault();
   if (!selectedFile) return;
-  $('#upload-modal').close();
-  $('#progress-modal').showModal();
-  setProgress(2, 'Enviando a captura para o gateway local…');
+  showProgress('Enviando a captura para o gateway local…');
   const body = new FormData();
   body.append('capture', selectedFile);
-
   try {
     const response = await fetch('/api/captures', { method: 'POST', body });
     const payload = await response.json();
     if (!response.ok) throw new Error(payload.error || 'Upload não concluído.');
     await pollJob(payload.id);
-  } catch (error) {
-    $('#progress-modal').close();
-    showToast(error.message);
-  }
+  } catch (error) { $('#progress-modal').close(); showToast(error.message); }
+}
+
+async function startLiveCapture() {
+  if ($('#start-live-button').disabled) return;
+  showProgress('Preparando a captura autorizada…');
+  try {
+    const response = await fetch('/api/live-captures', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ interface: $('#interface-select').value, durationSeconds: Number($('#capture-duration').value), captureFilter: $('#capture-filter').value.trim(), consent: $('#capture-consent').checked })
+    });
+    const payload = await response.json();
+    if (!response.ok) throw new Error(payload.error || 'Captura não iniciada.');
+    await pollJob(payload.id);
+  } catch (error) { $('#progress-modal').close(); showToast(error.message); }
 }
 
 async function pollJob(id) {
@@ -179,9 +163,8 @@ async function pollJob(id) {
     setProgress(job.progress, job.stage);
     if (job.status === 'failed') throw new Error(job.error || 'A análise falhou.');
     if (job.status === 'complete') {
-      applyResult(job);
-      $('#progress-modal').close();
-      showToast('Captura analisada com evidências do Wireshark MCP.');
+      applyResult(job); $('#progress-modal').close();
+      showToast('Captura real analisada com evidências do Wireshark MCP.');
       return;
     }
   }
@@ -198,59 +181,98 @@ function inferSubtitle(finding) {
   return [evidence.Origem, evidence.Destino].filter((value) => value && value !== '—').join(' → ') || finding.category;
 }
 
-function applyResult(job) {
-  const result = job.result;
-  findings = (result.findings ?? []).map((finding) => ({
-    ...finding,
-    subtitle: inferSubtitle(finding),
-    summary: finding.raw?.observation ?? finding.title,
-    impact: 'Valide o contexto operacional antes de classificar o achado como incidente.',
-    mitigation: ['Inspecione os frames indicados.', 'Correlacione com logs de firewall, DNS e identidade.', 'Registre a decisão e a cobertura da análise.']
-  }));
-  $('#capture-name').textContent = job.name;
-  $('#analysis-time').textContent = new Intl.DateTimeFormat('pt-BR', { dateStyle: 'short', timeStyle: 'short' }).format(new Date(result.generatedAt));
-  const endpoints = result.endpoints?.length || '—';
-  $('#metric-hosts').textContent = endpoints;
-  $('#metric-packets').textContent = extractPacketCount(result.opened) ?? '—';
-  renderFindings();
-  document.querySelector('#achados').scrollIntoView({ behavior: 'smooth', block: 'start' });
+function extractPacketCount(opened) {
+  const text = typeof opened === 'string' ? opened : JSON.stringify(opened);
+  return text.match(/(?:Number of packets|packets|packets captured)\D{0,20}([\d,.]+)/i)?.[1] ?? null;
 }
 
-function extractPacketCount(opened) {
-  const text = JSON.stringify(opened);
-  const match = text.match(/(?:Number of packets|packets)\D{0,12}([\d,.]+)/i);
-  return match?.[1];
+function protocolRows(raw) {
+  const text = typeof raw === 'string' ? raw : JSON.stringify(raw ?? '');
+  const seen = new Map();
+  for (const line of text.split(/\r?\n/)) {
+    const match = line.match(/^\s*([\w.-]+)\s+frames:(\d+)/i);
+    if (match && !seen.has(match[1])) seen.set(match[1], Number(match[2]));
+  }
+  return [...seen].map(([name, frames]) => ({ name, frames })).sort((a, b) => b.frames - a.frames);
+}
+
+function renderProtocols(raw) {
+  const rows = protocolRows(raw);
+  $('#metric-protocols').textContent = rows.length;
+  $('#metric-protocols-note').textContent = rows.length ? 'hierarquia observada pelo tshark' : 'nenhum protocolo reconhecido';
+  $('#protocol-count').textContent = rows.length;
+  $('#protocol-donut').classList.toggle('empty', !rows.length);
+  $('#protocol-donut').setAttribute('aria-label', `${rows.length} protocolos observados`);
+  $('#protocol-list').innerHTML = rows.length ? rows.slice(0, 4).map((row, index) => `<div><span><i class="${['tcp', 'udp', 'tls', 'other'][index]}"></i>${escapeHtml(row.name.toUpperCase())}</span><strong>${row.frames.toLocaleString('pt-BR')} frames</strong></div>`).join('') : '<div class="empty-list-row">Nenhum protocolo reconhecido</div>';
+}
+
+function renderTraffic(groups = []) {
+  const points = groups.map((group) => ({ time: Number(group.key?.time_bucket_start), count: Number(group.count) })).filter((point) => Number.isFinite(point.time) && Number.isFinite(point.count)).sort((a, b) => a.time - b.time);
+  if (!points.length) return;
+  const maxCount = Math.max(...points.map((point) => point.count), 1);
+  const maxTime = Math.max(...points.map((point) => point.time), 1);
+  const line = points.map((point, index) => `${index ? 'L' : 'M'}${((point.time / maxTime) * 760).toFixed(1)} ${(240 - (point.count / maxCount) * 205).toFixed(1)}`).join(' ');
+  $('#traffic-line').setAttribute('d', line);
+  $('#traffic-area').setAttribute('d', `${line} L760 240 L0 240Z`);
+  $('#chart-empty').hidden = true;
+  const quarter = maxTime / 4;
+  $('#traffic-labels').innerHTML = [0, quarter, quarter * 2, quarter * 3, maxTime].map((value) => `<span>T+${Math.round(value)}s</span>`).join('');
+  const yLabels = $$('.y-labels span');
+  [maxCount, maxCount * .75, maxCount * .5, maxCount * .25, 0].forEach((value, index) => { yLabels[index].textContent = Math.round(value).toLocaleString('pt-BR'); });
+}
+
+function renderTopology(groups = []) {
+  const hosts = groups.map((group) => ({ ip: group.key?.['ip.addr'], count: Number(group.count ?? 0) })).filter((item) => item.ip);
+  $('#metric-hosts').textContent = hosts.length;
+  $('#metric-hosts-note').textContent = hosts.length ? 'endereços IP únicos observados' : 'nenhum endereço IP observado';
+  $('#network-map').innerHTML = hosts.length ? `<div class="host-grid">${hosts.slice(0, 12).map((host) => `<div class="host-card"><span>▣</span><strong>${escapeHtml(host.ip)}</strong><small>${host.count.toLocaleString('pt-BR')} pacotes relacionados</small></div>`).join('')}</div>` : '<div class="network-empty"><span>⌘</span><strong>Nenhum host observado</strong><small>A captura não contém endereços IP reconhecidos.</small></div>';
+}
+
+function applyResult(job) {
+  const result = job.result;
+  findings = (result.findings ?? []).map((finding) => ({ ...finding, subtitle: inferSubtitle(finding), summary: finding.raw?.observation ?? finding.title, impact: 'Valide o contexto operacional antes de classificar o achado como incidente.', mitigation: ['Inspecione os frames indicados.', 'Correlacione com logs de firewall, DNS e identidade.', 'Registre a decisão e a cobertura da análise.'] }));
+  const packetCount = extractPacketCount(result.opened);
+  $('#capture-name').textContent = job.name;
+  $('#capture-eyebrow').innerHTML = '<span></span> CAPTURA REAL · ANALISADA VIA WIRESHARK MCP';
+  $('#analysis-stamp-icon').textContent = '✓';
+  $('#analysis-time').textContent = new Intl.DateTimeFormat('pt-BR', { dateStyle: 'short', timeStyle: 'short' }).format(new Date(result.generatedAt));
+  $('#analysis-coverage').textContent = job.origin === 'live' ? `Interface ${job.capture.interface} · ${job.capture.durationSeconds}s` : 'PCAP fornecido pelo usuário';
+  $('#metric-packets').textContent = packetCount ?? '—';
+  $('#metric-packets-note').textContent = packetCount ? 'contagem informada pelo capinfos/tshark' : 'metadado não retornado';
+  $('#metric-findings').textContent = findings.length;
+  $('#metric-findings-note').textContent = findings.length ? 'revise cada evidência antes de concluir' : 'nenhum detector gerou achados';
+  renderProtocols(result.protocols); renderTraffic(result.traffic); renderTopology(result.endpoints); renderFindings();
+  $('#achados').scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+
+function switchAnalysisTab(name) {
+  $$('[data-analysis-tab]').forEach((button) => button.classList.toggle('active', button.dataset.analysisTab === name));
+  $$('[data-analysis-panel]').forEach((panel) => { const active = panel.dataset.analysisPanel === name; panel.hidden = !active; panel.classList.toggle('active', active); });
+  $('#analyze-button').hidden = name !== 'upload';
 }
 
 renderFindings();
 checkHealth();
-
 document.addEventListener('click', (event) => {
-  const findingButton = event.target.closest('[data-finding]');
-  if (findingButton) openFinding(findingButton.dataset.finding);
+  const findingButton = event.target.closest('[data-finding]'); if (findingButton) openFinding(findingButton.dataset.finding);
   const nav = event.target.closest('.nav-item');
-  if (nav) {
-    $$('.nav-item').forEach((item) => item.classList.remove('active'));
-    nav.classList.add('active');
-    $(`#${nav.dataset.target}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-    $('#sidebar').classList.remove('open');
-  }
+  if (nav) { $$('.nav-item').forEach((item) => item.classList.remove('active')); nav.classList.add('active'); $(`#${nav.dataset.target}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' }); $('#sidebar').classList.remove('open'); }
+  const tabButton = event.target.closest('[data-analysis-tab]'); if (tabButton) switchAnalysisTab(tabButton.dataset.analysisTab);
 });
-
-$('#upload-button').addEventListener('click', () => $('#upload-modal').showModal());
+$('#upload-button').addEventListener('click', async () => { $('#upload-modal').showModal(); switchAnalysisTab(serviceHealth.canCapture ? 'live' : 'upload'); if (serviceHealth.canCapture) await loadInterfaces(); });
+$('#refresh-interfaces').addEventListener('click', loadInterfaces);
+$('#interface-select').addEventListener('change', updateLiveButton);
+$('#capture-consent').addEventListener('change', updateLiveButton);
+$('#start-live-button').addEventListener('click', startLiveCapture);
 $('#capture-input').addEventListener('change', (event) => chooseFile(event.target.files[0]));
 $('#upload-form').addEventListener('submit', uploadCapture);
 $('#drawer-close').addEventListener('click', closeDrawer);
 $('#drawer-backdrop').addEventListener('click', closeDrawer);
 $('#mobile-menu').addEventListener('click', () => $('#sidebar').classList.toggle('open'));
-$('#help-button').addEventListener('click', () => showToast('Comece por “Nova análise” ou explore os achados sintéticos.'));
-$('#method-button').addEventListener('click', () => openFinding('scan'));
-$('#all-findings').addEventListener('click', () => showToast(`${findings.length} achados nesta captura.`));
-$$('.copy-btn').forEach((button) => button.addEventListener('click', async () => {
-  await navigator.clipboard.writeText($(`#${button.dataset.copy}`).textContent);
-  showToast('Copiado para a área de transferência.');
-}));
-
+$('#help-button').addEventListener('click', () => showToast('Use “Nova análise” para capturar uma interface autorizada ou enviar um PCAP.'));
+$('#method-button').addEventListener('click', () => showToast('Observe, filtre, reproduza no tshark e só então classifique o achado.'));
+$('#all-findings').addEventListener('click', () => showToast(findings.length ? `${findings.length} achados nesta captura.` : 'Nenhum achado sem uma captura analisada.'));
+$$('.copy-btn').forEach((button) => button.addEventListener('click', async () => { await navigator.clipboard.writeText($(`#${button.dataset.copy}`).textContent); showToast('Copiado para a área de transferência.'); }));
 const dropZone = $('#drop-zone');
 ['dragenter', 'dragover'].forEach((type) => dropZone.addEventListener(type, (event) => { event.preventDefault(); dropZone.classList.add('dragover'); }));
 ['dragleave', 'drop'].forEach((type) => dropZone.addEventListener(type, (event) => { event.preventDefault(); dropZone.classList.remove('dragover'); }));

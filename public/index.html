@@ -45,7 +45,7 @@
           <button class="mobile-menu" id="mobile-menu" aria-label="Abrir menu">☰</button>
           <div class="breadcrumb"><span>Observatório de rede</span><b>/</b><strong>Visão geral</strong></div>
           <div class="top-actions">
-            <div class="capture-pill"><span></span><div><small>CAPTURA ATUAL</small><strong id="capture-name">rede-laboratorio.pcapng</strong></div></div>
+            <div class="capture-pill"><span></span><div><small>CAPTURA ATUAL</small><strong id="capture-name">Nenhuma captura</strong></div></div>
             <button class="icon-btn" aria-label="Ajuda" id="help-button">?</button>
             <button class="primary-btn" id="upload-button"><span>＋</span> Nova análise</button>
           </div>
@@ -54,32 +54,32 @@
         <div class="content">
           <section class="hero" id="visao-geral">
             <div>
-              <p class="eyebrow"><span></span> CAPTURA ANALISADA · CENÁRIO DIDÁTICO</p>
-              <h1>O que está acontecendo<br />na sua <em>rede?</em></h1>
+              <p class="eyebrow" id="capture-eyebrow"><span></span> MONITORAMENTO REAL · AGUARDANDO CAPTURA</p>
+              <h1>Observe o que está acontecendo<br />na sua <em>rede.</em></h1>
               <p class="hero-copy">Transforme pacotes em evidências verificáveis. Cada alerta mostra <strong>onde olhar</strong>, <strong>como reproduzir</strong> e <strong>por que importa</strong>.</p>
             </div>
             <div class="analysis-stamp">
-              <span class="stamp-ring">✓</span>
-              <div><small>ÚLTIMA ANÁLISE</small><strong id="analysis-time">Hoje, 14:32</strong><span>100% da captura processada</span></div>
+              <span class="stamp-ring" id="analysis-stamp-icon">○</span>
+              <div><small>ÚLTIMA ANÁLISE</small><strong id="analysis-time">Nenhuma análise</strong><span id="analysis-coverage">Capture uma interface ou envie um PCAP</span></div>
             </div>
           </section>
 
           <section class="metrics-grid" aria-label="Métricas principais">
             <article class="metric-card accent-blue">
               <div class="metric-top"><span class="metric-icon">▥</span><span class="trend neutral">CAPTURA</span></div>
-              <strong id="metric-packets">24.891</strong><span>pacotes observados</span><small>em 08m 42s de tráfego</small>
+              <strong id="metric-packets">—</strong><span>pacotes observados</span><small id="metric-packets-note">aguardando dados reais</small>
             </article>
             <article class="metric-card accent-cyan">
               <div class="metric-top"><span class="metric-icon">⌘</span><span class="trend up">+ 3 novos</span></div>
-              <strong id="metric-hosts">17</strong><span>hosts identificados</span><small>4 redes · 12 conversas</small>
+              <strong id="metric-hosts">—</strong><span>hosts identificados</span><small id="metric-hosts-note">aguardando dados reais</small>
             </article>
             <article class="metric-card accent-amber">
               <div class="metric-top"><span class="metric-icon">◇</span><span class="trend warning">ATENÇÃO</span></div>
-              <strong id="metric-findings">4</strong><span>achados de segurança</span><small>1 alto · 2 médios · 1 baixo</small>
+              <strong id="metric-findings">—</strong><span>achados de segurança</span><small id="metric-findings-note">nenhuma captura analisada</small>
             </article>
             <article class="metric-card accent-violet">
               <div class="metric-top"><span class="metric-icon">◉</span><span class="trend neutral">COBERTURA</span></div>
-              <strong id="metric-protocols">12</strong><span>protocolos distintos</span><small>TCP lidera com 67,4%</small>
+              <strong id="metric-protocols">—</strong><span>protocolos observados</span><small id="metric-protocols-note">aguardando dados reais</small>
             </article>
           </section>
 
@@ -87,36 +87,29 @@
             <article class="panel traffic-panel">
               <div class="panel-head">
                 <div><p class="eyebrow">FLUXO TEMPORAL</p><h2>Tráfego ao longo do tempo</h2></div>
-                <div class="chart-legend"><span class="legend-total"><i></i>Total</span><span><i></i>Suspeito</span></div>
+                <div class="chart-legend"><span class="legend-total"><i></i>Pacotes por segundo</span></div>
               </div>
               <div class="chart-wrap" aria-label="Gráfico de pacotes por segundo">
                 <div class="y-labels"><span>800</span><span>600</span><span>400</span><span>200</span><span>0</span></div>
-                <svg class="traffic-chart" viewBox="0 0 760 260" preserveAspectRatio="none" role="img" aria-label="Pico de tráfego suspeito por volta de 5 minutos">
+                <svg class="traffic-chart" viewBox="0 0 760 260" preserveAspectRatio="none" role="img" aria-label="Pacotes por segundo da captura real">
                   <defs>
                     <linearGradient id="area-blue" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2e8cff" stop-opacity=".34"/><stop offset="1" stop-color="#2e8cff" stop-opacity="0"/></linearGradient>
                     <linearGradient id="area-red" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ff5f6d" stop-opacity=".4"/><stop offset="1" stop-color="#ff5f6d" stop-opacity="0"/></linearGradient>
                   </defs>
                   <g class="grid-lines"><line x1="0" y1="20" x2="760" y2="20"/><line x1="0" y1="75" x2="760" y2="75"/><line x1="0" y1="130" x2="760" y2="130"/><line x1="0" y1="185" x2="760" y2="185"/><line x1="0" y1="240" x2="760" y2="240"/></g>
-                  <path class="total-area" d="M0 213 C30 201 45 207 73 194 S119 199 145 175 S190 185 218 155 S265 180 291 160 S335 169 365 148 S410 164 438 142 S473 152 501 132 S544 155 573 126 S615 142 641 119 S687 130 715 105 S742 118 760 92 L760 240 L0 240Z"/>
-                  <path class="total-line" d="M0 213 C30 201 45 207 73 194 S119 199 145 175 S190 185 218 155 S265 180 291 160 S335 169 365 148 S410 164 438 142 S473 152 501 132 S544 155 573 126 S615 142 641 119 S687 130 715 105 S742 118 760 92"/>
-                  <path class="threat-area" d="M0 228 C90 228 130 225 205 227 S310 225 370 224 C410 221 432 213 451 199 C470 185 482 150 497 79 C504 47 512 50 520 88 C532 153 545 201 570 213 C607 228 680 225 760 228 L760 240 L0 240Z"/>
-                  <path class="threat-line" d="M0 228 C90 228 130 225 205 227 S310 225 370 224 C410 221 432 213 451 199 C470 185 482 150 497 79 C504 47 512 50 520 88 C532 153 545 201 570 213 C607 228 680 225 760 228"/>
-                  <line class="event-line" x1="505" y1="30" x2="505" y2="240"/>
-                  <circle class="event-dot" cx="505" cy="61" r="5"/>
+                  <path class="total-area" id="traffic-area" d="M0 240 L760 240 L760 240 L0 240Z"/>
+                  <path class="total-line" id="traffic-line" d="M0 240 L760 240"/>
                 </svg>
-                <div class="chart-tooltip"><small>PICO DETECTADO · 05:21</small><strong>742 pkt/s</strong><span>Possível varredura SYN</span></div>
-                <div class="x-labels"><span>00:00</span><span>02:00</span><span>04:00</span><span>06:00</span><span>08:42</span></div>
+                <div class="chart-empty" id="chart-empty"><strong>Sem tráfego analisado</strong><span>Inicie uma captura real para preencher esta linha do tempo.</span></div>
+                <div class="x-labels" id="traffic-labels"><span>0s</span><span>—</span><span>—</span><span>—</span><span>—</span></div>
               </div>
             </article>
 
             <article class="panel protocol-panel" id="protocolos">
-              <div class="panel-head"><div><p class="eyebrow">DISTRIBUIÇÃO</p><h2>Protocolos</h2></div><button class="text-button">Ver todos</button></div>
-              <div class="donut-wrap"><div class="donut" role="img" aria-label="TCP 67,4%, UDP 18,2%, TLS 8,1%, outros 6,3%"><div><strong>12</strong><span>protocolos</span></div></div></div>
-              <div class="protocol-list">
-                <div><span><i class="tcp"></i>TCP</span><strong>67,4%</strong></div>
-                <div><span><i class="udp"></i>UDP</span><strong>18,2%</strong></div>
-                <div><span><i class="tls"></i>TLS</span><strong>8,1%</strong></div>
-                <div><span><i class="other"></i>Outros</span><strong>6,3%</strong></div>
+              <div class="panel-head"><div><p class="eyebrow">HIERARQUIA REAL</p><h2>Protocolos observados</h2></div></div>
+              <div class="donut-wrap"><div class="donut empty" id="protocol-donut" role="img" aria-label="Nenhum protocolo analisado"><div><strong id="protocol-count">0</strong><span>protocolos</span></div></div></div>
+              <div class="protocol-list" id="protocol-list">
+                <div class="empty-list-row">Aguardando captura</div>
               </div>
             </article>
           </section>
@@ -124,18 +117,10 @@
           <section class="dashboard-row lower-row">
             <article class="panel topology-panel" id="topologia">
               <div class="panel-head"><div><p class="eyebrow">MAPA OBSERVADO</p><h2>Quem conversou com quem?</h2></div><div class="segmented"><button class="active">Topologia</button><button>Lista</button></div></div>
-              <div class="network-map">
-                <svg viewBox="0 0 680 290" preserveAspectRatio="none" aria-hidden="true">
-                  <g class="connections"><path d="M340 145 L118 72"/><path d="M340 145 L95 224"/><path d="M340 145 L565 55"/><path d="M340 145 L590 220"/><path d="M340 145 L510 150"/><path class="danger" d="M340 145 L190 240"/></g>
-                </svg>
-                <div class="node central"><span>⌂</span><strong>192.168.1.1</strong><small>Gateway</small></div>
-                <div class="node n1"><span>▣</span><strong>192.168.1.14</strong><small>Notebook</small></div>
-                <div class="node n2"><span>▤</span><strong>192.168.1.22</strong><small>Servidor</small></div>
-                <div class="node n3 external"><span>◎</span><strong>8.8.8.8</strong><small>DNS externo</small></div>
-                <div class="node n4"><span>▣</span><strong>192.168.1.31</strong><small>Aluno 03</small></div>
-                <button class="node n5 alert-node" data-finding="scan"><span>!</span><strong>10.0.0.47</strong><small>Origem suspeita</small></button>
+              <div class="network-map" id="network-map">
+                <div class="network-empty"><span>⌘</span><strong>Nenhum host observado</strong><small>A topologia será formada somente com IPs vistos na captura.</small></div>
               </div>
-              <div class="map-note"><span>!</span><p><strong>Leitura didática:</strong> uma linha mostra comunicação observada, não confiança. Clique no host destacado para ver a evidência.</p></div>
+              <div class="map-note"><span>i</span><p><strong>Leitura didática:</strong> um host aparecer no mapa apenas comprova que ele foi observado; não significa que seja confiável ou malicioso.</p></div>
             </article>
 
             <article class="panel findings-panel" id="achados">
@@ -152,7 +137,7 @@
             <button class="secondary-btn" id="method-button">Ver método</button>
           </section>
 
-          <footer><span>Sentinela MCP · Projeto didático de redes e segurança</span><span>Dados da demonstração são sintéticos · <a href="https://github.com/bx33661/Wireshark-MCP" target="_blank" rel="noreferrer">Powered by Wireshark MCP ↗</a></span></footer>
+          <footer><span>Sentinela MCP · Projeto didático de redes e segurança</span><span>O painel só exibe achados após analisar uma captura · <a href="https://github.com/bx33661/Wireshark-MCP" target="_blank" rel="noreferrer">Powered by Wireshark MCP ↗</a></span></footer>
         </div>
       </main>
     </div>
@@ -161,8 +146,24 @@
       <form method="dialog" class="modal-card" id="upload-form">
         <button class="modal-close" value="cancel" aria-label="Fechar">×</button>
         <p class="eyebrow"><span></span>NOVA INVESTIGAÇÃO</p>
-        <h2>Analise uma captura real</h2>
-        <p>O arquivo fica no seu computador e é processado pelo gateway local com o Wireshark MCP.</p>
+        <h2>Analise sua rede real</h2>
+        <p>Capture uma interface autorizada ou envie um PCAP existente. Todo o processamento permanece local.</p>
+        <div class="modal-tabs" role="tablist">
+          <button type="button" class="active" data-analysis-tab="live">Capturar agora</button>
+          <button type="button" data-analysis-tab="upload">Enviar PCAP</button>
+        </div>
+        <section class="analysis-tab active" data-analysis-panel="live">
+          <label class="field-label" for="interface-select">Interface de rede</label>
+          <div class="field-with-action"><select id="interface-select" disabled><option>Carregando interfaces…</option></select><button type="button" id="refresh-interfaces" aria-label="Atualizar interfaces">↻</button></div>
+          <div class="form-grid">
+            <label><span>Duração</span><select id="capture-duration"><option value="15">15 segundos</option><option value="30" selected>30 segundos</option><option value="60">1 minuto</option><option value="120">2 minutos</option></select></label>
+            <label><span>Filtro BPF opcional</span><input id="capture-filter" maxlength="512" placeholder="ex.: tcp or udp port 53" /></label>
+          </div>
+          <label class="consent-check"><input type="checkbox" id="capture-consent" /><span>Confirmo que tenho autorização para capturar tráfego nesta interface.</span></label>
+          <div class="capture-warning"><span>!</span><p>A captura pode exigir privilégios do Npcap/dumpcap. O limite desta interface é 300 segundos e 100 MiB.</p></div>
+          <button type="button" class="primary-btn wide" id="start-live-button" disabled>Iniciar captura real</button>
+        </section>
+        <section class="analysis-tab" data-analysis-panel="upload" hidden>
         <label class="drop-zone" id="drop-zone">
           <input type="file" id="capture-input" accept=".pcap,.pcapng,.cap" />
           <span class="upload-symbol">⇧</span>
@@ -170,8 +171,9 @@
           <small>.pcap, .pcapng ou .cap · até 500 MiB</small>
         </label>
         <div class="selected-file" id="selected-file" hidden></div>
+        </section>
         <div class="privacy-note"><span>⌾</span><p><strong>Privacidade local-first</strong><br />Nenhum pacote é enviado para um serviço externo por este painel.</p></div>
-        <button class="primary-btn wide" id="analyze-button" value="default" disabled>Iniciar análise</button>
+        <button class="primary-btn wide upload-submit" id="analyze-button" value="default" disabled hidden>Analisar PCAP</button>
       </form>
     </dialog>
 
@@ -188,8 +190,8 @@
     <div class="drawer-backdrop" id="drawer-backdrop" hidden></div>
     <aside class="evidence-drawer" id="evidence-drawer" aria-hidden="true" aria-label="Detalhes da evidência">
       <button class="drawer-close" id="drawer-close" aria-label="Fechar painel">×</button>
-      <p class="eyebrow" id="drawer-category">ACHADO · ALTA SEVERIDADE</p>
-      <h2 id="drawer-title">Possível varredura SYN</h2>
+      <p class="eyebrow" id="drawer-category">ACHADO COM EVIDÊNCIA</p>
+      <h2 id="drawer-title">Detalhes do achado</h2>
       <p class="drawer-summary" id="drawer-summary"></p>
       <div class="verdict-box"><span>HIPÓTESE ATUAL</span><strong id="drawer-verdict">Candidato — requer validação</strong><small>O detector aponta um padrão; o contexto define a intenção.</small></div>
       <section><h3>Evidência observada</h3><div class="evidence-grid" id="drawer-evidence"></div></section>
