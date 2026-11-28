@@ -4,6 +4,7 @@ const severityMeta = {
   informational: { label: 'INFO', color: '#7f93a8' }
 };
 let findings = [];
+let hasAnalysis = false;
 let selectedFile;
 let serviceHealth = { mode: 'unknown', canCapture: false };
 const $ = (selector, root = document) => root.querySelector(selector);
@@ -23,7 +24,9 @@ function renderFindings() {
   list.innerHTML = findings.length ? findings.slice(0, 6).map((finding) => {
     const meta = severityMeta[finding.severity] ?? severityMeta.informational;
     return `<button class="finding-row" data-finding="${escapeHtml(finding.id)}" style="--severity:${meta.color}"><i class="severity-bar"></i><span class="finding-copy"><strong>${escapeHtml(finding.title)}</strong><span>${escapeHtml(finding.subtitle ?? finding.category)}</span></span><span class="severity-pill">${meta.label}</span></button>`;
-  }).join('') : '<div class="findings-empty"><span>✓</span><strong>Nenhum achado para exibir</strong><small>Isso significa apenas que nenhuma captura foi analisada — ainda não é uma conclusão sobre a rede.</small></div>';
+  }).join('') : hasAnalysis
+    ? '<div class="findings-empty"><span>✓</span><strong>Nenhum alerta acionável nesta captura</strong><small>Os detectores concluíram sem achados de severidade baixa ou superior. Isso não comprova que toda a rede esteja segura.</small></div>'
+    : '<div class="findings-empty"><span>○</span><strong>Nenhum achado para exibir</strong><small>Nenhuma captura foi analisada — ainda não existe uma conclusão sobre a rede.</small></div>';
   $('.nav-count').textContent = findings.length;
 }
 
@@ -171,9 +174,11 @@ async function pollJob(id) {
 }
 
 function setProgress(progress, stage) {
-  $('#progress-bar').style.width = `${progress}%`;
-  $('#progress-number').textContent = `${progress}%`;
-  $('#progress-stage').textContent = stage;
+  const value = Math.min(100, Math.max(0, Number(progress) || 0));
+  $('#progress-bar').style.width = `${value}%`;
+  $('#progress-number').textContent = `${Math.round(value)}%`;
+  $('#progress-stage').textContent = stage || 'Processando a captura…';
+  $('#progress-track').setAttribute('aria-valuenow', String(Math.round(value)));
 }
 
 function inferSubtitle(finding) {
@@ -228,7 +233,13 @@ function renderTraffic(groups = []) {
 }
 
 function renderTopology(groups = []) {
-  const hosts = groups.map((group) => ({ ip: group.key?.['ip.addr'], count: Number(group.count ?? 0) })).filter((item) => item.ip);
+  const hostCounts = new Map();
+  for (const group of groups) {
+    const count = Number(group.count ?? 0);
+    const addresses = String(group.key?.['ip.addr'] ?? '').split(',').map((value) => value.trim()).filter(Boolean);
+    for (const ip of addresses) hostCounts.set(ip, (hostCounts.get(ip) ?? 0) + count);
+  }
+  const hosts = [...hostCounts].map(([ip, count]) => ({ ip, count })).sort((a, b) => b.count - a.count);
   $('#metric-hosts').textContent = hosts.length;
   $('#metric-hosts-note').textContent = hosts.length ? 'endereços IP únicos observados' : 'nenhum endereço IP observado';
   $('#network-map').innerHTML = hosts.length ? `<div class="host-grid">${hosts.slice(0, 12).map((host) => `<div class="host-card"><span>▣</span><strong>${escapeHtml(host.ip)}</strong><small>${host.count.toLocaleString('pt-BR')} pacotes relacionados</small></div>`).join('')}</div>` : '<div class="network-empty"><span>⌘</span><strong>Nenhum host observado</strong><small>A captura não contém endereços IP reconhecidos.</small></div>';
@@ -236,6 +247,7 @@ function renderTopology(groups = []) {
 
 function applyResult(job) {
   const result = job.result;
+  hasAnalysis = true;
   findings = (result.findings ?? []).map((finding) => ({ ...finding, subtitle: inferSubtitle(finding), summary: finding.raw?.observation ?? finding.title, impact: 'Valide o contexto operacional antes de classificar o achado como incidente.', mitigation: ['Inspecione os frames indicados.', 'Correlacione com logs de firewall, DNS e identidade.', 'Registre a decisão e a cobertura da análise.'] }));
   const packetCount = extractPacketCount(result.opened);
   $('#capture-name').textContent = job.name;

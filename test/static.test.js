@@ -20,3 +20,9 @@ test('a interface distingue tempo relativo de horário do relógio', async () =>
   const app = await readFile(new URL('../public/app.js', import.meta.url), 'utf8');
   assert.match(app, /T\+\$\{Math\.round\(value\)\}s/);
 });
+
+test('uma análise sem alertas não é confundida com ausência de análise', async () => {
+  const app = await readFile(new URL('../public/app.js', import.meta.url), 'utf8');
+  assert.match(app, /Nenhum alerta acionável nesta captura/);
+  assert.match(app, /Isso não comprova que toda a rede esteja segura/);
+});
