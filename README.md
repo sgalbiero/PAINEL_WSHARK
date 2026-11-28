@@ -1,4 +1,4 @@
-# Sentinela MCP
+# PAINEL_WSHARK
 
 Painel web didático, local-first, para transformar capturas de rede em evidências verificáveis usando o [Wireshark MCP](https://github.com/bx33661/Wireshark-MCP).
 
