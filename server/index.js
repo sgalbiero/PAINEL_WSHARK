@@ -2,6 +2,7 @@ import express from 'express';
 import multer from 'multer';
 import path from 'node:path';
 import crypto from 'node:crypto';
+import { existsSync } from 'node:fs';
 import { mkdir } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { WiresharkMcpClient } from './mcp-client.js';
@@ -12,6 +13,22 @@ const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const captureDir = path.join(rootDir, 'data', 'captures');
 await mkdir(captureDir, { recursive: true });
 process.env.WIRESHARK_MCP_ALLOWED_DIRS ||= captureDir;
+
+if (process.platform === 'win32') {
+  const suiteDir = path.join(process.env.ProgramFiles || process.env.PROGRAMFILES || 'C:\\Program Files', 'Wireshark');
+  const suiteTools = {
+    WIRESHARK_MCP_TSHARK_PATH: 'tshark.exe',
+    WIRESHARK_MCP_DUMPCAP_PATH: 'dumpcap.exe',
+    WIRESHARK_MCP_CAPINFOS_PATH: 'capinfos.exe',
+    WIRESHARK_MCP_MERGECAP_PATH: 'mergecap.exe',
+    WIRESHARK_MCP_EDITCAP_PATH: 'editcap.exe',
+    WIRESHARK_MCP_TEXT2PCAP_PATH: 'text2pcap.exe'
+  };
+  for (const [variable, executable] of Object.entries(suiteTools)) {
+    const executablePath = path.join(suiteDir, executable);
+    if (!process.env[variable] && existsSync(executablePath)) process.env[variable] = executablePath;
+  }
+}
 
 const app = express();
 const mcp = new WiresharkMcpClient();
