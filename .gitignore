@@ -1,0 +1,9 @@
+node_modules/
+dist/
+data/captures/*
+!data/captures/.gitkeep
+.reference-wireshark-mcp/
+.env
+*.log
+.DS_Store
+Thumbs.db
