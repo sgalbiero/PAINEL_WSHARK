@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { WiresharkMcpClient } from './mcp-client.js';
 import { analyzeCapture } from './analysis.js';
 import { parseInterfaceList } from './interfaces.js';
+import { captureProgress, mapAnalysisProgress } from './progress.js';
 
 const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const captureDir = path.join(rootDir, 'data', 'captures');
@@ -110,6 +111,7 @@ function createJob({ name, bytes = null, origin, capture = null }) {
     status: 'queued',
     progress: 0,
     stage: 'Na fila',
+    updatedAt: new Date().toISOString(),
     createdAt: new Date().toISOString()
   };
   jobs.set(id, job);
@@ -118,9 +120,9 @@ function createJob({ name, bytes = null, origin, capture = null }) {
 
 async function finishAnalysis(job, pcapFile) {
   job.result = await analyzeCapture(mcp, pcapFile, (progress, stage) => {
-    Object.assign(job, { progress, stage });
+    Object.assign(job, { progress: mapAnalysisProgress(progress, job.origin), stage, updatedAt: new Date().toISOString() });
   });
-  Object.assign(job, { status: 'complete', progress: 100, stage: 'Análise concluída', completedAt: new Date().toISOString() });
+  Object.assign(job, { status: 'complete', progress: 100, stage: 'Análise concluída', updatedAt: new Date().toISOString(), completedAt: new Date().toISOString() });
 }
 
 app.post('/api/captures', upload.single('capture'), async (request, response) => {
@@ -133,10 +135,10 @@ app.post('/api/captures', upload.single('capture'), async (request, response) =>
 
   queueMicrotask(async () => {
     try {
-      Object.assign(job, { status: 'running', progress: 2, stage: 'Iniciando Wireshark MCP' });
+      Object.assign(job, { status: 'running', progress: 2, stage: 'Iniciando Wireshark MCP', updatedAt: new Date().toISOString() });
       await finishAnalysis(job, request.file.path);
     } catch (error) {
-      Object.assign(job, { status: 'failed', progress: 100, stage: 'Falha na análise', error: error.message });
+      Object.assign(job, { status: 'failed', progress: 100, stage: 'Falha na análise', error: error.message, updatedAt: new Date().toISOString() });
     }
   });
 });
@@ -179,22 +181,37 @@ app.post('/api/live-captures', async (request, response) => {
 
   queueMicrotask(async () => {
     try {
-      Object.assign(job, { status: 'running', progress: 3, stage: `Capturando tráfego por ${duration} segundos` });
-      const captureResult = await mcp.call('wireshark_capture', {
-        interface: captureInterface.trim(),
-        output_file: outputFile,
-        duration_seconds: duration,
-        packet_count: 0,
-        capture_filter: captureFilter.trim(),
-        ring_buffer: ''
-      }, (duration + 20) * 1000);
+      const captureStartedAt = Date.now();
+      Object.assign(job, { status: 'running', progress: 3, stage: `Capturando tráfego · ${duration}s restantes`, updatedAt: new Date().toISOString() });
+      const captureTimer = setInterval(() => {
+        const elapsedMs = Date.now() - captureStartedAt;
+        const remaining = Math.max(0, Math.ceil(duration - elapsedMs / 1000));
+        Object.assign(job, {
+          progress: captureProgress(elapsedMs, duration),
+          stage: `Capturando tráfego · ${remaining}s restantes`,
+          updatedAt: new Date().toISOString()
+        });
+      }, 1000);
+      let captureResult;
+      try {
+        captureResult = await mcp.call('wireshark_capture', {
+          interface: captureInterface.trim(),
+          output_file: outputFile,
+          duration_seconds: duration,
+          packet_count: 0,
+          capture_filter: captureFilter.trim(),
+          ring_buffer: ''
+        }, (duration + 20) * 1000);
+      } finally {
+        clearInterval(captureTimer);
+      }
       if (captureResult?.success === false) {
         throw new Error(errorMessage(captureResult, 'Falha desconhecida na captura.'));
       }
-      Object.assign(job, { progress: 10, stage: 'Captura concluída; iniciando análise' });
+      Object.assign(job, { progress: 10, stage: 'Captura concluída; iniciando análise', updatedAt: new Date().toISOString() });
       await finishAnalysis(job, outputFile);
     } catch (error) {
-      Object.assign(job, { status: 'failed', progress: 100, stage: 'Falha na captura ou análise', error: error.message });
+      Object.assign(job, { status: 'failed', progress: 100, stage: 'Falha na captura ou análise', error: error.message, updatedAt: new Date().toISOString() });
     }
   });
 });
