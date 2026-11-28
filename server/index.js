@@ -3,12 +3,13 @@ import multer from 'multer';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { existsSync } from 'node:fs';
-import { mkdir } from 'node:fs/promises';
+import { mkdir, unlink } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { WiresharkMcpClient } from './mcp-client.js';
 import { analyzeCapture } from './analysis.js';
 import { parseInterfaceList } from './interfaces.js';
 import { captureProgress, mapAnalysisProgress } from './progress.js';
+import { extractObservedDevices } from './devices.js';
 
 const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const captureDir = path.join(rootDir, 'data', 'captures');
@@ -157,7 +158,7 @@ app.post('/api/live-captures', async (request, response) => {
   if (typeof captureFilter !== 'string' || captureFilter.length > 512) {
     return response.status(400).json({ error: 'O filtro BPF deve ter no máximo 512 caracteres.' });
   }
-  if ([...jobs.values()].some((job) => job.origin === 'live' && ['queued', 'running'].includes(job.status))) {
+  if ([...jobs.values()].some((job) => ['live', 'monitor'].includes(job.origin) && ['queued', 'running'].includes(job.status))) {
     return response.status(409).json({ error: 'Já existe uma captura ao vivo em andamento.' });
   }
 
@@ -212,6 +213,53 @@ app.post('/api/live-captures', async (request, response) => {
       await finishAnalysis(job, outputFile);
     } catch (error) {
       Object.assign(job, { status: 'failed', progress: 100, stage: 'Falha na captura ou análise', error: error.message, updatedAt: new Date().toISOString() });
+    }
+  });
+});
+
+app.post('/api/live-monitor/snapshots', async (request, response) => {
+  const { interface: captureInterface, durationSeconds = 5, consent } = request.body ?? {};
+  const duration = Number(durationSeconds);
+  if (consent !== true) return response.status(400).json({ error: 'Confirme a autorização para monitorar esta interface.' });
+  if (typeof captureInterface !== 'string' || !captureInterface.trim() || captureInterface.length > 300) {
+    return response.status(400).json({ error: 'Selecione uma interface de rede válida.' });
+  }
+  if (!Number.isInteger(duration) || duration < 3 || duration > 10) {
+    return response.status(400).json({ error: 'A janela ao vivo deve ter entre 3 e 10 segundos.' });
+  }
+  if ([...jobs.values()].some((job) => ['live', 'monitor'].includes(job.origin) && ['queued', 'running'].includes(job.status))) {
+    return response.status(409).json({ error: 'Já existe uma captura em andamento.' });
+  }
+
+  try {
+    await mcp.connect();
+    if (!mcp.hasTool('wireshark_capture')) return response.status(503).json({ error: 'Captura ao vivo indisponível.' });
+  } catch (error) {
+    return response.status(503).json({ error: `Wireshark MCP indisponível: ${error.message}` });
+  }
+
+  const filename = `monitor-${Date.now()}-${crypto.randomUUID().slice(0, 8)}.pcapng`;
+  const outputFile = path.join(captureDir, filename);
+  const job = createJob({ name: filename, origin: 'monitor', capture: { interface: captureInterface, durationSeconds: duration } });
+  response.status(202).json(job);
+
+  queueMicrotask(async () => {
+    try {
+      Object.assign(job, { status: 'running', progress: 5, stage: `Observando dispositivos por ${duration}s`, updatedAt: new Date().toISOString() });
+      const captureResult = await mcp.call('wireshark_capture', {
+        interface: captureInterface.trim(), output_file: outputFile, duration_seconds: duration,
+        packet_count: 0, capture_filter: '', ring_buffer: ''
+      }, (duration + 20) * 1000);
+      if (captureResult?.success === false) throw new Error(errorMessage(captureResult, 'Falha na captura do monitor.'));
+      Object.assign(job, { progress: 70, stage: 'Contabilizando dispositivos observados', updatedAt: new Date().toISOString() });
+      const aggregate = await mcp.call('wireshark_aggregate', { pcap_file: outputFile, group_by: 'ip.addr', top_k: 200 }, 45_000);
+      if (aggregate?.success === false) throw new Error(errorMessage(aggregate, 'Falha ao contabilizar dispositivos.'));
+      job.result = { observedAt: new Date().toISOString(), windowSeconds: duration, devices: extractObservedDevices(aggregate) };
+      Object.assign(job, { status: 'complete', progress: 100, stage: 'Snapshot concluído', updatedAt: new Date().toISOString(), completedAt: new Date().toISOString() });
+    } catch (error) {
+      Object.assign(job, { status: 'failed', progress: 100, stage: 'Falha no monitor ao vivo', error: error.message, updatedAt: new Date().toISOString() });
+    } finally {
+      await unlink(outputFile).catch(() => {});
     }
   });
 });
