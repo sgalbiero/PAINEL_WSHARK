@@ -64,6 +64,22 @@
             </div>
           </section>
 
+          <section class="live-devices" aria-labelledby="live-devices-title">
+            <div class="live-devices-summary">
+              <span class="live-indicator" id="live-indicator"></span>
+              <div><p class="eyebrow">PRESENÇA NA REDE</p><h2 id="live-devices-title">Dispositivos observados agora</h2><small id="live-monitor-status">Monitor ao vivo parado</small></div>
+              <strong id="live-device-count">—</strong>
+              <span class="live-count-label">ativos na janela</span>
+            </div>
+            <div class="live-devices-list" id="live-devices-list"><span>Nenhum dispositivo observado ainda</span></div>
+            <div class="live-devices-controls">
+              <label><span>Interface</span><select id="live-monitor-interface" disabled><option>Carregando…</option></select></label>
+              <label class="live-consent"><input type="checkbox" id="live-monitor-consent" /><span>Tenho autorização para monitorar esta rede</span></label>
+              <button class="secondary-btn" id="live-monitor-button" disabled>Iniciar ao vivo</button>
+            </div>
+            <p class="live-limit"><strong>Janela móvel de 30 segundos.</strong> A captura é passiva: dispositivos silenciosos ou tráfego isolado por switches podem não aparecer.</p>
+          </section>
+
           <section class="metrics-grid" aria-label="Métricas principais">
             <article class="metric-card accent-blue">
               <div class="metric-top"><span class="metric-icon">▥</span><span class="trend neutral">CAPTURA</span></div>

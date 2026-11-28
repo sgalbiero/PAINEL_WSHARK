@@ -7,6 +7,10 @@ let findings = [];
 let hasAnalysis = false;
 let selectedFile;
 let serviceHealth = { mode: 'unknown', canCapture: false };
+let availableInterfaces = [];
+let liveMonitorActive = false;
+const liveDevices = new Map();
+const LIVE_DEVICE_WINDOW_MS = 30_000;
 const $ = (selector, root = document) => root.querySelector(selector);
 const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
 const escapeHtml = (value = '') => String(value).replace(/[&<>'"]/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', "'": '&#39;', '"': '&quot;' })[char]);
@@ -75,6 +79,7 @@ async function checkHealth() {
       $('#mcp-status').textContent = serviceHealth.canCapture ? 'Captura real disponível' : 'Análise de PCAP disponível';
       $('#mcp-detail').textContent = `${serviceHealth.toolCount} ferramentas · perfil ${serviceHealth.canCapture ? 'full' : 'reduzido'}`;
       $('.environment-card small').textContent = serviceHealth.canCapture ? 'Interfaces locais disponíveis' : 'Somente arquivos PCAP';
+      if (serviceHealth.canCapture) await loadLiveMonitorInterfaces();
     } else {
       $('#mcp-status').textContent = 'Serviço não configurado';
       $('#mcp-detail').textContent = 'Instale Wireshark + wireshark-mcp';
@@ -92,23 +97,118 @@ async function checkHealth() {
   }
 }
 
+async function fetchInterfaces(force = false) {
+  if (availableInterfaces.length && !force) return availableInterfaces;
+  const response = await fetch('/api/interfaces');
+  const payload = await response.json();
+  if (!response.ok) throw new Error(payload.error || 'Não foi possível listar interfaces.');
+  availableInterfaces = payload.interfaces ?? [];
+  return availableInterfaces;
+}
+
 async function loadInterfaces() {
   const select = $('#interface-select');
   select.disabled = true;
   $('#start-live-button').disabled = true;
   select.innerHTML = '<option>Carregando interfaces…</option>';
   try {
-    const response = await fetch('/api/interfaces');
-    const payload = await response.json();
-    if (!response.ok) throw new Error(payload.error || 'Não foi possível listar interfaces.');
-    if (!payload.interfaces?.length) throw new Error('Nenhuma interface de captura foi encontrada.');
-    select.innerHTML = '<option value="">Selecione uma interface</option>' + payload.interfaces.map((item) => `<option value="${escapeHtml(item.id)}">${escapeHtml(item.label)}</option>`).join('');
+    const interfaces = await fetchInterfaces();
+    if (!interfaces.length) throw new Error('Nenhuma interface de captura foi encontrada.');
+    select.innerHTML = '<option value="">Selecione uma interface</option>' + interfaces.map((item) => `<option value="${escapeHtml(item.id)}">${escapeHtml(item.label)}</option>`).join('');
     select.disabled = false;
     updateLiveButton();
   } catch (error) {
     select.innerHTML = '<option>Interfaces indisponíveis</option>';
     showToast(error.message);
   }
+}
+
+async function loadLiveMonitorInterfaces() {
+  const select = $('#live-monitor-interface');
+  try {
+    const interfaces = await fetchInterfaces();
+    if (!interfaces.length) throw new Error('Nenhuma interface disponível.');
+    select.innerHTML = interfaces.map((item) => `<option value="${escapeHtml(item.id)}">${escapeHtml(item.label)}</option>`).join('');
+    const ethernet = interfaces.find((item) => /ethernet/i.test(item.label) && !/vEthernet/i.test(item.label));
+    if (ethernet) select.value = ethernet.id;
+    select.disabled = false;
+    updateLiveMonitorButton();
+  } catch (error) {
+    select.innerHTML = '<option>Interfaces indisponíveis</option>';
+    $('#live-monitor-status').textContent = error.message;
+  }
+}
+
+function updateLiveMonitorButton() {
+  if (liveMonitorActive) return;
+  $('#live-monitor-button').disabled = !$('#live-monitor-interface').value || !$('#live-monitor-consent').checked;
+}
+
+function renderLiveDevices() {
+  const cutoff = Date.now() - LIVE_DEVICE_WINDOW_MS;
+  for (const [ip, device] of liveDevices) if (device.lastSeen < cutoff) liveDevices.delete(ip);
+  const devices = [...liveDevices.values()].sort((a, b) => b.lastSeen - a.lastSeen);
+  $('#live-device-count').textContent = devices.length;
+  $('#live-devices-list').innerHTML = devices.length
+    ? devices.map((device) => `<span class="device-chip"><strong>${escapeHtml(device.ip)}</strong><small>visto ${new Intl.DateTimeFormat('pt-BR', { timeStyle: 'medium' }).format(device.lastSeen)}</small></span>`).join('')
+    : '<span>Nenhum dispositivo local observado nos últimos 30 segundos</span>';
+}
+
+async function pollMonitorJob(id) {
+  while (true) {
+    await new Promise((resolve) => setTimeout(resolve, 750));
+    const response = await fetch(`/api/jobs/${id}`);
+    const job = await response.json();
+    if (!response.ok) throw new Error(job.error || 'Snapshot não encontrado.');
+    $('#live-monitor-status').textContent = job.stage;
+    if (job.status === 'failed') throw new Error(job.error || 'Falha no monitor ao vivo.');
+    if (job.status === 'complete') return job.result;
+  }
+}
+
+async function runLiveMonitor() {
+  while (liveMonitorActive) {
+    try {
+      const response = await fetch('/api/live-monitor/snapshots', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ interface: $('#live-monitor-interface').value, durationSeconds: 5, consent: true })
+      });
+      const job = await response.json();
+      if (!response.ok) throw new Error(job.error || 'Não foi possível iniciar o snapshot.');
+      const result = await pollMonitorJob(job.id);
+      const seenAt = new Date(result.observedAt).getTime();
+      for (const device of result.devices ?? []) liveDevices.set(device.ip, { ...device, lastSeen: seenAt });
+      renderLiveDevices();
+      $('#live-monitor-status').textContent = `Atualizado às ${new Intl.DateTimeFormat('pt-BR', { timeStyle: 'medium' }).format(seenAt)} · nova leitura em instantes`;
+      if (liveMonitorActive) await new Promise((resolve) => setTimeout(resolve, 750));
+    } catch (error) {
+      liveMonitorActive = false;
+      $('#live-monitor-status').textContent = error.message;
+      showToast(error.message);
+    }
+  }
+  $('#live-indicator').classList.remove('active');
+  $('#live-monitor-button').textContent = 'Iniciar ao vivo';
+  $('#live-monitor-button').classList.remove('stop');
+  $('#live-monitor-interface').disabled = false;
+  if (!$('#live-monitor-status').textContent.includes('Falha')) $('#live-monitor-status').textContent = 'Monitor ao vivo parado';
+  updateLiveMonitorButton();
+}
+
+function toggleLiveMonitor() {
+  if (liveMonitorActive) {
+    liveMonitorActive = false;
+    $('#live-monitor-status').textContent = 'Parando após a leitura atual…';
+    return;
+  }
+  liveMonitorActive = true;
+  $('#live-indicator').classList.add('active');
+  $('#live-monitor-button').textContent = 'Parar';
+  $('#live-monitor-button').classList.add('stop');
+  $('#live-monitor-button').disabled = false;
+  $('#live-monitor-interface').disabled = true;
+  $('#live-monitor-status').textContent = 'Iniciando monitoramento passivo…';
+  runLiveMonitor();
 }
 
 function updateLiveButton() {
@@ -282,6 +382,9 @@ $('#refresh-interfaces').addEventListener('click', loadInterfaces);
 $('#interface-select').addEventListener('change', updateLiveButton);
 $('#capture-consent').addEventListener('change', updateLiveButton);
 $('#start-live-button').addEventListener('click', startLiveCapture);
+$('#live-monitor-interface').addEventListener('change', updateLiveMonitorButton);
+$('#live-monitor-consent').addEventListener('change', updateLiveMonitorButton);
+$('#live-monitor-button').addEventListener('click', toggleLiveMonitor);
 $('#capture-input').addEventListener('change', (event) => chooseFile(event.target.files[0]));
 $('#upload-form').addEventListener('submit', uploadCapture);
 $('#drawer-close').addEventListener('click', closeDrawer);

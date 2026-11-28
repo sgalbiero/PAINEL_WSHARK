@@ -26,3 +26,10 @@ test('uma análise sem alertas não é confundida com ausência de análise', as
   assert.match(app, /Nenhum alerta acionável nesta captura/);
   assert.match(app, /Isso não comprova que toda a rede esteja segura/);
 });
+
+test('oferece monitoramento contínuo com limitação passiva explícita', async () => {
+  const html = await readFile(new URL('../public/index.html', import.meta.url), 'utf8');
+  assert.match(html, /Dispositivos observados agora/);
+  assert.match(html, /Janela móvel de 30 segundos/);
+  assert.match(html, /dispositivos silenciosos.*podem não aparecer/i);
+});
