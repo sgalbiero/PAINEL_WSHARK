@@ -12,7 +12,7 @@ Navegador ──HTTP local──> Gateway Node ──MCP/stdio──> wireshark-
                               └── data/captures (ignorado pelo Git)
 ```
 
-O navegador nunca acessa o PCAP diretamente. O gateway salva a captura em uma pasta local permitida, inicia o servidor MCP com o perfil `analysis` e organiza os resultados para a interface.
+O navegador nunca acessa o PCAP diretamente. O gateway salva a captura em uma pasta local permitida, inicia o servidor MCP com o perfil `full` e organiza os resultados para a interface. Esse perfil é necessário para listar interfaces e usar `wireshark_capture`.
 
 ## Pré-requisitos
 
@@ -36,7 +36,7 @@ npm install
 npm start
 ```
 
-Abra [http://127.0.0.1:4173](http://127.0.0.1:4173). O card no canto inferior esquerdo informa se o Wireshark MCP está conectado. Sem ele, toda a navegação continua disponível no modo demonstração.
+Abra [http://127.0.0.1:4173](http://127.0.0.1:4173). O card no canto inferior esquerdo informa se a captura real está disponível. Sem Wireshark MCP, o painel permanece em estado vazio e não apresenta alertas ou dados fictícios.
 
 Para desenvolvimento com recarga automática do servidor:
 
@@ -52,17 +52,18 @@ Copie `.env.example` para `.env` e carregue as variáveis no seu ambiente, ou de
 | --- | --- | --- |
 | `PORT` | `4173` | Porta do painel local |
 | `WIRESHARK_MCP_COMMAND` | `wireshark-mcp` | Executável do servidor MCP |
-| `WIRESHARK_MCP_ARGS` | `serve --profile analysis` | Argumentos do processo MCP |
+| `WIRESHARK_MCP_ARGS` | `serve --profile full` | Argumentos do processo MCP; `full` habilita captura real |
 | `MAX_CAPTURE_MB` | `500` | Limite de upload local |
 
 O servidor define `WIRESHARK_MCP_ALLOWED_DIRS` automaticamente para `data/captures`, seguindo o modelo de segurança do Wireshark MCP 3.0+.
 
 ## Fluxo de análise
 
-1. `wireshark_open_file` valida e descobre a captura.
-2. O painel coleta panorama, protocolos, endpoints, conversas e série temporal.
-3. Sete detectores fazem a triagem de credenciais, scan, DNS, ARP, anomalias, beaconing e exfiltração.
-4. Achados estruturados são exibidos com evidência e caminho de reprodução.
+1. O usuário escolhe uma interface autorizada e o painel chama `wireshark_list_interfaces` e `wireshark_capture`, ou fornece um PCAP existente.
+2. `wireshark_open_file` valida e descobre a captura.
+3. O painel coleta panorama, protocolos, endpoints, conversas e série temporal.
+4. Sete detectores fazem a triagem de credenciais, scan, DNS, ARP, anomalias, beaconing e exfiltração.
+5. Achados estruturados são exibidos com evidência e caminho de reprodução.
 
 Detecção não equivale a incidente. A interface usa os estados **confirmado**, **candidato** e **não resolvido** para preservar essa diferença.
 
@@ -70,7 +71,8 @@ Detecção não equivale a incidente. A interface usa os estados **confirmado**,
 
 - Capturas ficam em `data/captures/` e não são versionadas.
 - O servidor escuta apenas em `127.0.0.1`.
-- O perfil `analysis` não oferece ferramentas de captura ao vivo nem escrita arbitrária.
+- A captura ao vivo exige confirmação explícita na interface e usa o perfil `full`; a pasta permitida continua limitada a `data/captures/`.
+- O servidor limita cada captura a 300 segundos e o Wireshark MCP limita o arquivo a 100 MiB.
 - Credenciais não devem ser copiadas para relatórios; os detectores atuais do Wireshark MCP mascaram segredos na saída estruturada.
 
 Use apenas capturas e redes para as quais você possui autorização.
