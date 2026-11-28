@@ -56,6 +56,7 @@ Copie `.env.example` para `.env` e carregue as variáveis no seu ambiente, ou de
 | `MAX_CAPTURE_MB` | `500` | Limite de upload local |
 
 O servidor define `WIRESHARK_MCP_ALLOWED_DIRS` automaticamente para `data/captures`, seguindo o modelo de segurança do Wireshark MCP 3.0+.
+No Windows, os executáveis instalados em `C:\Program Files\Wireshark` também são detectados automaticamente, mesmo antes de reiniciar o computador ou atualizar o `PATH`.
 
 ## Fluxo de análise
 
