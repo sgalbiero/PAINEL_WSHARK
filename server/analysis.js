@@ -29,7 +29,7 @@ function collectFindings(result, fallbackCategory) {
     mitreAttack: finding.mitre_attack ?? [],
     constraints: finding.constraints ?? {},
     raw: finding
-  }));
+  })).filter((finding) => !['info', 'informational', 'none'].includes(finding.severity));
 }
 
 function parseRows(result) {
@@ -38,6 +38,22 @@ function parseRows(result) {
   if (Array.isArray(data?.rows)) return data.rows;
   if (Array.isArray(data?.groups)) return data.groups;
   return [];
+}
+
+export function parseIoGraph(result) {
+  const data = dataOf(result);
+  if (typeof data !== 'string') return [];
+  const buckets = [];
+  for (const line of data.split(/\r?\n/)) {
+    const match = line.match(/\|\s*([\d.]+)\s*<>\s*(?:([\d.]+)|Dur)\s*\|\s*(\d+)\s*\|\s*(\d+)\s*\|/);
+    if (!match) continue;
+    buckets.push({
+      key: { time_bucket_start: Number(match[1]), time_bucket_end: match[2] ? Number(match[2]) : null },
+      count: Number(match[3]),
+      bytes: Number(match[4])
+    });
+  }
+  return buckets;
 }
 
 export async function analyzeCapture(mcp, pcapFile, onProgress = () => {}) {
@@ -51,11 +67,7 @@ export async function analyzeCapture(mcp, pcapFile, onProgress = () => {}) {
     call('wireshark_stats_protocol_hierarchy'),
     call('wireshark_aggregate', { group_by: 'ip.addr', top_k: 50 }),
     call('wireshark_aggregate', { group_by: 'ip.src,ip.dst', top_k: 50 }),
-    call('wireshark_aggregate', {
-      time_bucket_seconds: 1,
-      top_k: 300,
-      sort_by: 'key_asc'
-    })
+    call('wireshark_stats_io_graph', { interval: 1 })
   ]);
 
   const detectorResults = [];
@@ -80,7 +92,7 @@ export async function analyzeCapture(mcp, pcapFile, onProgress = () => {}) {
     protocols: dataOf(protocols),
     endpoints: parseRows(endpoints),
     conversations: parseRows(conversations),
-    traffic: parseRows(traffic),
+    traffic: parseIoGraph(traffic),
     findings,
     coverage: detectorResults.map(({ tool, label, result }) => ({
       tool,

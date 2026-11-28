@@ -207,7 +207,13 @@ function renderProtocols(raw) {
 }
 
 function renderTraffic(groups = []) {
-  const points = groups.map((group) => ({ time: Number(group.key?.time_bucket_start), count: Number(group.count) })).filter((point) => Number.isFinite(point.time) && Number.isFinite(point.count)).sort((a, b) => a.time - b.time);
+  const buckets = new Map();
+  for (const group of groups) {
+    const time = Number(group.key?.time_bucket_start);
+    const count = Number(group.count);
+    if (Number.isFinite(time) && Number.isFinite(count)) buckets.set(time, (buckets.get(time) ?? 0) + count);
+  }
+  const points = [...buckets].map(([time, count]) => ({ time, count })).sort((a, b) => a.time - b.time);
   if (!points.length) return;
   const maxCount = Math.max(...points.map((point) => point.count), 1);
   const maxTime = Math.max(...points.map((point) => point.time), 1);

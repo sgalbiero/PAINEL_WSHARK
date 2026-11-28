@@ -15,3 +15,8 @@ test('o cliente não faz afirmação de incidente sem qualificação', async () 
   assert.match(app, /Candidato — requer validação/);
   assert.match(app, /nenhuma captura foi analisada/i);
 });
+
+test('a interface distingue tempo relativo de horário do relógio', async () => {
+  const app = await readFile(new URL('../public/app.js', import.meta.url), 'utf8');
+  assert.match(app, /T\+\$\{Math\.round\(value\)\}s/);
+});
