@@ -1,7 +1,7 @@
 import { Client } from '@modelcontextprotocol/client';
 import { StdioClientTransport } from '@modelcontextprotocol/client/stdio';
 
-const DEFAULT_ARGS = ['serve', '--profile', 'analysis'];
+const DEFAULT_ARGS = ['serve', '--profile', 'full'];
 
 function splitArgs(value) {
   if (!value) return DEFAULT_ARGS;

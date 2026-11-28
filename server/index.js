@@ -6,6 +6,7 @@ import { mkdir } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { WiresharkMcpClient } from './mcp-client.js';
 import { analyzeCapture } from './analysis.js';
+import { parseInterfaceList } from './interfaces.js';
 
 const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const captureDir = path.join(rootDir, 'data', 'captures');
@@ -17,6 +18,18 @@ const mcp = new WiresharkMcpClient();
 const jobs = new Map();
 const port = Number(process.env.PORT || 4173);
 const maxCaptureMb = Number(process.env.MAX_CAPTURE_MB || 500);
+
+function errorMessage(value, fallback = 'Operação não concluída.') {
+  if (typeof value === 'string') return value;
+  const nested = value?.message ?? value?.error?.message ?? value?.data?.error?.message;
+  if (nested) return String(nested);
+  try {
+    const serialized = JSON.stringify(value);
+    return serialized && serialized !== '{}' ? serialized : fallback;
+  } catch {
+    return fallback;
+  }
+}
 
 const storage = multer.diskStorage({
   destination: captureDir,
@@ -41,39 +54,130 @@ app.use(express.static(path.join(rootDir, 'public')));
 app.get('/api/health', async (_request, response) => {
   try {
     await mcp.connect();
-    response.json({ ok: true, mode: 'mcp', toolCount: mcp.toolCount });
+    const captureAdvertised = mcp.hasTool('wireshark_capture');
+    let canCapture = false;
+    let captureError = null;
+    if (captureAdvertised) {
+      const probe = await mcp.call('wireshark_list_interfaces', {}, 15_000);
+      const interfaces = probe?.success === false ? [] : parseInterfaceList(probe);
+      canCapture = interfaces.length > 0;
+      if (!canCapture) captureError = errorMessage(probe, 'Nenhuma interface de captura foi encontrada.');
+    }
+    response.json({ ok: true, mode: 'mcp', toolCount: mcp.toolCount, canCapture, captureAdvertised, captureError });
   } catch (error) {
     response.json({ ok: true, mode: 'demo', toolCount: 0, detail: error.message });
   }
 });
 
-app.post('/api/captures', upload.single('capture'), async (request, response) => {
-  if (!request.file) {
-    return response.status(400).json({ error: 'Envie um arquivo .pcap, .pcapng ou .cap válido.' });
+app.get('/api/interfaces', async (_request, response) => {
+  try {
+    const result = await mcp.call('wireshark_list_interfaces', {}, 30_000);
+    if (result?.success === false) {
+      return response.status(503).json({ error: errorMessage(result, 'Não foi possível listar interfaces.') });
+    }
+    const interfaces = parseInterfaceList(result);
+    response.json({ interfaces, raw: result?.data ?? result });
+  } catch (error) {
+    response.status(503).json({ error: `Wireshark MCP indisponível: ${error.message}` });
   }
+});
 
+function createJob({ name, bytes = null, origin, capture = null }) {
   const id = crypto.randomUUID();
   const job = {
     id,
-    name: request.file.originalname,
-    bytes: request.file.size,
+    name,
+    bytes,
+    origin,
+    capture,
     status: 'queued',
     progress: 0,
     stage: 'Na fila',
     createdAt: new Date().toISOString()
   };
   jobs.set(id, job);
+  return job;
+}
+
+async function finishAnalysis(job, pcapFile) {
+  job.result = await analyzeCapture(mcp, pcapFile, (progress, stage) => {
+    Object.assign(job, { progress, stage });
+  });
+  Object.assign(job, { status: 'complete', progress: 100, stage: 'Análise concluída', completedAt: new Date().toISOString() });
+}
+
+app.post('/api/captures', upload.single('capture'), async (request, response) => {
+  if (!request.file) {
+    return response.status(400).json({ error: 'Envie um arquivo .pcap, .pcapng ou .cap válido.' });
+  }
+
+  const job = createJob({ name: request.file.originalname, bytes: request.file.size, origin: 'upload' });
   response.status(202).json(job);
 
   queueMicrotask(async () => {
     try {
       Object.assign(job, { status: 'running', progress: 2, stage: 'Iniciando Wireshark MCP' });
-      job.result = await analyzeCapture(mcp, request.file.path, (progress, stage) => {
-        Object.assign(job, { progress, stage });
-      });
-      Object.assign(job, { status: 'complete', progress: 100, stage: 'Análise concluída', completedAt: new Date().toISOString() });
+      await finishAnalysis(job, request.file.path);
     } catch (error) {
       Object.assign(job, { status: 'failed', progress: 100, stage: 'Falha na análise', error: error.message });
+    }
+  });
+});
+
+app.post('/api/live-captures', async (request, response) => {
+  const { interface: captureInterface, durationSeconds = 30, captureFilter = '', consent } = request.body ?? {};
+  const duration = Number(durationSeconds);
+
+  if (consent !== true) return response.status(400).json({ error: 'Confirme que você tem autorização para capturar esta rede.' });
+  if (typeof captureInterface !== 'string' || !captureInterface.trim() || captureInterface.length > 300) {
+    return response.status(400).json({ error: 'Selecione uma interface de rede válida.' });
+  }
+  if (!Number.isInteger(duration) || duration < 5 || duration > 300) {
+    return response.status(400).json({ error: 'A duração deve estar entre 5 e 300 segundos.' });
+  }
+  if (typeof captureFilter !== 'string' || captureFilter.length > 512) {
+    return response.status(400).json({ error: 'O filtro BPF deve ter no máximo 512 caracteres.' });
+  }
+  if ([...jobs.values()].some((job) => job.origin === 'live' && ['queued', 'running'].includes(job.status))) {
+    return response.status(409).json({ error: 'Já existe uma captura ao vivo em andamento.' });
+  }
+
+  try {
+    await mcp.connect();
+    if (!mcp.hasTool('wireshark_capture')) {
+      return response.status(503).json({ error: 'O Wireshark MCP precisa ser iniciado com o perfil full.' });
+    }
+  } catch (error) {
+    return response.status(503).json({ error: `Wireshark MCP indisponível: ${error.message}` });
+  }
+
+  const filename = `live-${new Date().toISOString().replace(/[:.]/g, '-')}.pcapng`;
+  const outputFile = path.join(captureDir, filename);
+  const job = createJob({
+    name: filename,
+    origin: 'live',
+    capture: { interface: captureInterface, durationSeconds: duration, captureFilter: captureFilter.trim() }
+  });
+  response.status(202).json(job);
+
+  queueMicrotask(async () => {
+    try {
+      Object.assign(job, { status: 'running', progress: 3, stage: `Capturando tráfego por ${duration} segundos` });
+      const captureResult = await mcp.call('wireshark_capture', {
+        interface: captureInterface.trim(),
+        output_file: outputFile,
+        duration_seconds: duration,
+        packet_count: 0,
+        capture_filter: captureFilter.trim(),
+        ring_buffer: ''
+      }, (duration + 20) * 1000);
+      if (captureResult?.success === false) {
+        throw new Error(errorMessage(captureResult, 'Falha desconhecida na captura.'));
+      }
+      Object.assign(job, { progress: 10, stage: 'Captura concluída; iniciando análise' });
+      await finishAnalysis(job, outputFile);
+    } catch (error) {
+      Object.assign(job, { status: 'failed', progress: 100, stage: 'Falha na captura ou análise', error: error.message });
     }
   });
 });

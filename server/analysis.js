@@ -49,12 +49,12 @@ export async function analyzeCapture(mcp, pcapFile, onProgress = () => {}) {
   const [overview, protocols, endpoints, conversations, traffic] = await Promise.all([
     call('wireshark_quick_analysis'),
     call('wireshark_stats_protocol_hierarchy'),
-    call('wireshark_stats_endpoints', { type: 'ip' }),
-    call('wireshark_stats_conversations', { type: 'ip' }),
+    call('wireshark_aggregate', { group_by: 'ip.addr', top_k: 50 }),
+    call('wireshark_aggregate', { group_by: 'ip.src,ip.dst', top_k: 50 }),
     call('wireshark_aggregate', {
-      group_by: 'frame.time_relative',
-      time_bucket_seconds: 5,
-      top_k: 200
+      time_bucket_seconds: 1,
+      top_k: 300,
+      sort_by: 'key_asc'
     })
   ]);
 
