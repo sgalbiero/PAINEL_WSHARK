@@ -68,6 +68,12 @@ No Windows, os executáveis instalados em `C:\Program Files\Wireshark` também s
 
 Detecção não equivale a incidente. A interface usa os estados **confirmado**, **candidato** e **não resolvido** para preservar essa diferença.
 
+## Dispositivos observados ao vivo
+
+O bloco **Dispositivos observados agora** executa snapshots passivos de cinco segundos e mantém uma janela móvel de 30 segundos. Ele contabiliza somente endereços privados que produziram tráfego visível na interface escolhida. Os PCAPs temporários desse monitor são removidos após cada contagem.
+
+Essa contagem não equivale a um inventário completo: switches podem isolar tráfego entre outros equipamentos e dispositivos silenciosos podem estar ligados sem transmitir durante a janela. Para inventário ativo seria necessário um mecanismo separado de descoberta/ARP scan, com impacto e autorização próprios.
+
 ## Segurança e privacidade
 
 - Capturas ficam em `data/captures/` e não são versionadas.
